@@ -153,6 +153,7 @@ curl -fsSLo /tmp/install.sh https://raw.githubusercontent.com/Dino9021/dev-works
 | TortoiseGit | 它是檔案總管的 shell extension，而 shell extension 就是一筆 `HKLM` 註冊，沒有「只裝給我自己」的版本 | https://download.tortoisegit.org/ |
 | Microsoft Visual C++ Redistributable 2015–2022（x64） | 系統執行階段，檔案放進 `System32`，並寫 `HKLM` | https://aka.ms/vs/17/release/vc_redist.x64.exe |
 | Microsoft Visual C++ Redistributable 2015–2022（x86） | 同上，放進 `SysWOW64` | https://aka.ms/vs/17/release/vc_redist.x86.exe |
+| Google Chrome（2026-12-04 加入） | 企業版 MSI 裝進 `Program Files`（按形狀推論，未在標準帳號實測）。已經有個人版（`%LOCALAPPDATA%`）就不再裝。⚠ 沒有它，只有 dispatch-guard 的 `browser` 技能不能用；它要的全域 `playwright-core` 在外掛之後另外安裝 | https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi |
 
 ⭐ **B 組沒有也沒關係**（擁有者決定，2026-10-08）。TortoiseGit 是檔案總管的圖形外掛，VC++ 執行
 階段只是它的先決條件，兩者一起進退。這個專案裡真正在用的是 **Git for Windows** 的 `git` 指令，
@@ -613,6 +614,7 @@ this exception is only for binaries.
 | TortoiseGit | It is an Explorer shell extension, and a shell extension *is* an `HKLM` registration. There is no install-for-me-only form of it | https://download.tortoisegit.org/ |
 | Microsoft Visual C++ Redistributable 2015–2022 (x64) | A system runtime: its DLLs go in `System32` and it writes `HKLM` | https://aka.ms/vs/17/release/vc_redist.x64.exe |
 | Microsoft Visual C++ Redistributable 2015–2022 (x86) | The same, into `SysWOW64` | https://aka.ms/vs/17/release/vc_redist.x86.exe |
+| Google Chrome (added 2026-12-04) | The enterprise MSI goes into `Program Files` (reasoned from its shape, not measured on a standard account). A per-user Chrome in `%LOCALAPPDATA%` already counts. ⚠ Without it only dispatch-guard's `browser` skill is unavailable; the global `playwright-core` it needs is installed separately, after the plugins | https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi |
 
 ⭐ **Group B is genuinely optional** (owner's decision, 2026-10-08). TortoiseGit is a
 graphical Explorer add-on and the VC++ runtime is in the list only as its prerequisite, so

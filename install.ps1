@@ -412,6 +412,25 @@ function Get-ScratchRootChecker {
     return ''
 }
 
+function Test-PlaywrightCore {
+    # Is playwright-core installed GLOBALLY? npm prints `-- playwright-core@<ver>` when it is,
+    # `-- (empty)` when it is not; a missing npm prints neither, which reads as absent.
+    $out = (& npm ls -g playwright-core --depth=0 2>&1 | Out-String)
+    return ($out -match 'playwright-core@\d')
+}
+
+function Get-BrowserTool {
+    # The newest installed dispatch-guard's skills\browser\tools\browser.cjs, or '' (< 0.84.0).
+    $base = Join-Path $env:USERPROFILE '.claude\plugins\cache\dispatch-guard\dispatch-guard'
+    if (-not (Test-Path -LiteralPath $base)) { return '' }
+    $rel = 'skills\browser\tools\browser.cjs'
+    $best = Get-ChildItem -LiteralPath $base -Directory |
+        Where-Object { ($_.Name -as [version]) -and (Test-Path -LiteralPath (Join-Path $_.FullName $rel)) } |
+        Sort-Object { [version] $_.Name } | Select-Object -Last 1
+    if ($best) { return (Join-Path $best.FullName $rel) }
+    return ''
+}
+
 function Get-ScratchRootConfigPath {
     $dir = if ($env:CLAUDE_DISPATCH_DIR) { $env:CLAUDE_DISPATCH_DIR } else { Join-Path $env:USERPROFILE '.claude\dispatch-guard' }
     return (Join-Path $dir 'config.json')
@@ -691,7 +710,8 @@ function Test-DependencyPresent {
     # MEASURED 2026-10-14 with a negative control: TelnetClient Enabled and
     # System32\telnet.exe present; TFTP Disabled and System32\tftp.exe absent - so the
     # probe tracks the feature rather than passing everything.
-    if ($Dep.FileProbe) { return (Test-Path -LiteralPath $Dep.FileProbe) }
+    # FileProbe may list several places (chrome: per-machine or per-user); any one is enough.
+    if ($Dep.FileProbe) { return (@(@($Dep.FileProbe) | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0) }
     # ⛔ pwsh IS ANSWERED BY Get-Pwsh7Path AND NOTHING ELSE, so the gate, phase 1 and phase
     # 2 cannot disagree - which is what three comments in this file already claimed before
     # it was true. Bare Get-Command is wrong for this row in BOTH directions: PowerShell 6
@@ -1762,6 +1782,24 @@ $DEPS = @(
        LatestPage = 'https://www.chiark.greenend.org.uk/~sgtatham/putty/latest.html';
        Url = 'https://the.earth.li/~sgtatham/putty/latest/w64/putty-64bit-0.85-installer.msi';
        File = 'putty-64bit-0.85-installer.msi'; Args = @('/qn', '/norestart') }
+
+    # Google Chrome, for dispatch-guard's `browser` skill (0.84.0): agent-driven Chrome
+    # instances. Owner, 2026-12-04, dispatch-guard ADR 20261204-083500-browser-standard O1
+    # 「1好」: dev-workstation installs the programs, dispatch-guard holds the rules and tool;
+    # and 2026-12-04 here: optional, administrator-only (A).
+    # The URL is Google's permanent alias for the current enterprise MSI - checked
+    # 2026-12-04: 200, application/x-msi, 176 MB, starts D0 CF 11 E0. No pin to rot.
+    # FileProbe lists the places the skill's own tool looks (browser.cjs), per-user
+    # included, so a Chrome someone installed for themselves is not installed again.
+    # ⚠ NeedsAdmin is REASONED, not measured on a standard account like the rows above: a
+    # per-machine MSI into Program Files, the shape node and putty were measured at (1601).
+    @{ Name = 'chrome'; Exe = $null; NeedsAdmin = $true; Optional = $true;
+       FileProbe = @(
+           (Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'),
+           (Join-Path ${env:ProgramFiles(x86)} 'Google\Chrome\Application\chrome.exe'),
+           (Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe'));
+       Url = 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi';
+       File = 'googlechromestandaloneenterprise64.msi'; Args = @('/qn', '/norestart') }
 
     # The claude CLI has no versioned download, so the vendor's own installer script
     # is the documented method. It is fetched and executed - stated here rather than
@@ -3045,7 +3083,8 @@ function Invoke-SelfTest {
     # The exact set, by name - not a count. A count widens silently the day somebody
     # adds a row; this fails and makes them say which way it goes.
     $adminNames = (@($DEPS | Where-Object { $_.NeedsAdmin } | ForEach-Object { $_.Name }) | Sort-Object) -join ','
-    $expectAdmin = (@('node', 'pwsh', 'putty', 'telnet', 'tortoisegit', 'vcredist-x64', 'vcredist-x86') | Sort-Object) -join ','
+    # chrome added 2026-12-04 (owner: A - optional, administrator-only).
+    $expectAdmin = (@('chrome', 'node', 'pwsh', 'putty', 'telnet', 'tortoisegit', 'vcredist-x64', 'vcredist-x86') | Sort-Object) -join ','
     Check "gate: NeedsAdmin is exactly {$expectAdmin}" ($adminNames -eq $expectAdmin)
 
     # And the other direction, named one by one, because each of these was MEASURED
@@ -3105,7 +3144,7 @@ function Invoke-SelfTest {
     # Exactly which rows, by name - the same shape as the NeedsAdmin assertion, so adding a
     # row to this set is a decision somebody has to make on purpose.
     $optNames = (@($DEPS | Where-Object { $_.Optional } | ForEach-Object { $_.Name }) | Sort-Object) -join ','
-    $expectOpt = (@('putty', 'telnet', 'tortoisegit', 'vcredist-x64', 'vcredist-x86') | Sort-Object) -join ','
+    $expectOpt = (@('chrome', 'putty', 'telnet', 'tortoisegit', 'vcredist-x64', 'vcredist-x86') | Sort-Object) -join ','
     Check "skip: Optional is exactly {$expectOpt}" ($optNames -eq $expectOpt)
     # pwsh and node are NOT optional, and that is the measured reason: graph-servers'
     # install.ps1 refuses to run under anything below PowerShell 7, and GitNexus and
@@ -3330,6 +3369,17 @@ function Invoke-SelfTest {
         (Get-InstallRoute $telnetRow) -match 'Windows feature')
     # Both of today's additions are convenience software: administrator-only, and nothing
     # here depends on them, so an unprivileged run must SKIP rather than stop.
+    # chrome (owner, 2026-12-04, A): optional and administrator-only, so an unprivileged run
+    # skips it. Its FileProbe is a LIST: any existing entry is enough, none means absent.
+    $crow = $DEPS | Where-Object { $_.Name -eq 'chrome' }
+    Check 'chrome is administrator-only AND optional' (($crow.NeedsAdmin -eq $true) -and ($crow.Optional -eq $true))
+    Check 'chrome probes the per-user place too' (@($crow.FileProbe) -contains (Join-Path $env:LOCALAPPDATA 'Google\Chrome\Application\chrome.exe'))
+    $realFile = $PSCommandPath
+    Check 'file probe: one existing entry in a list is present' `
+        (Test-DependencyPresent @{ Name = 'x'; FileProbe = @('Z:\no\such.exe', $realFile) })
+    Check 'file probe: a list with no existing entry is absent' `
+        (-not (Test-DependencyPresent @{ Name = 'x'; FileProbe = @('Z:\no\such.exe', 'Z:\nor\this.exe') }))
+    Check 'file probe: a single string still works' (Test-DependencyPresent @{ Name = 'x'; FileProbe = $realFile })
     foreach ($n in @('telnet', 'putty')) {
         $row = $DEPS | Where-Object { $_.Name -eq $n }
         Check "$n is administrator-only AND optional" (($row.NeedsAdmin -eq $true) -and ($row.Optional -eq $true))
@@ -4621,6 +4671,10 @@ if ($CheckOnly) {
     Write-Host "   reply language - the owner's Traditional Chinese rule:" -ForegroundColor Yellow
     & pwsh -NoProfile -ExecutionPolicy Bypass -File $replyLang -CheckOnly 2>&1 |
         ForEach-Object { Write-Host $_ }
+    Write-Host ""
+    Write-Host "   browser tooling for dispatch-guard's browser skill:" -ForegroundColor Yellow
+    if (Test-PlaywrightCore) { Write-Host "     playwright-core: already installed globally - it would be left alone" -ForegroundColor Green }
+    else { Write-Host "     would run: npm i -g playwright-core" }
     if ($ScratchRoot) {
         Write-Host ""
         Write-Host "   task scratch on the cache disk (-ScratchRoot):" -ForegroundColor Yellow
@@ -4861,6 +4915,31 @@ Write-Host ""
 Write-Host "   Plugins load at the NEXT session start (or /reload-plugins), so no" -ForegroundColor Yellow
 Write-Host "   script can confirm from here that their rules and skills are live." -ForegroundColor Yellow
 
+# ----------------------------------------- phase 6b: dispatch-guard's browser skill
+# Owner, 2026-12-04 (dispatch-guard ADR 20261204-083500-browser-standard O1 「1好」, and A
+# here): dev-workstation installs the programs - Chrome is a row in $DEPS (optional,
+# administrator-only); this installs the global playwright-core the skill's tool needs
+# (its `run` refuses with exactly `npm i -g playwright-core` without it). Not fatal: only
+# that skill needs it. Then the tool's own doctor reports what it found.
+Write-Phase "Browser tooling (dispatch-guard browser skill)"
+$script:playwrightOk = Test-PlaywrightCore
+if ($script:playwrightOk) {
+    Write-Host "   playwright-core: already installed globally - left alone" -ForegroundColor Green
+}
+else {
+    & npm i -g playwright-core 2>&1 | Select-Object -Last 3 | ForEach-Object { Write-Host "   $_" }
+    $script:playwrightOk = Test-PlaywrightCore
+    if ($script:playwrightOk) { Write-Host "   verified: playwright-core is installed globally" -ForegroundColor Green }
+    else { Write-Host "   playwright-core did NOT install. By hand: npm i -g playwright-core" -ForegroundColor Red }
+}
+$browserTool = Get-BrowserTool
+if ($browserTool) {
+    & node $browserTool doctor 2>&1 | ForEach-Object { Write-Host "   $_" }
+}
+else {
+    Write-Host "   dispatch-guard's browser tool is not installed (needs 0.84.0+) - its doctor is skipped" -ForegroundColor Yellow
+}
+
 Write-Host ""
 Write-Host "===== what only you can do =====" -ForegroundColor Cyan
 Write-Host ""
@@ -4932,6 +5011,10 @@ if ($null -ne $script:replyLangExit) {
     else {
         Write-Host "   reply language:             FAILED (exit $($script:replyLangExit)) - the rule is NOT in place" -ForegroundColor Yellow
     }
+}
+if ($null -ne $script:playwrightOk) {
+    if ($script:playwrightOk) { Write-Host "   playwright-core:            installed globally (dispatch-guard browser skill)" -ForegroundColor Green }
+    else { Write-Host "   playwright-core:            NOT installed - npm i -g playwright-core" -ForegroundColor Yellow }
 }
 if ($null -ne $script:scratchOk) {
     if ($script:scratchOk) { Write-Host "   task scratch:               $ScratchRoot" -ForegroundColor Green }
