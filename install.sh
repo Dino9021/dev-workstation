@@ -38,6 +38,7 @@ git|xcode-clt|no|no|Git, from the Xcode Command Line Tools
 homebrew|vendor-script|yes|no|Homebrew at /opt/homebrew - GitNexus links its openssl@3 by absolute path
 openssl3|brew|no|no|openssl@3 for GitNexus (its database binary links /opt/homebrew/opt/openssl@3)
 vscode|vendor-zip|no|no|Visual Studio Code, into /Applications
+chrome|brew-cask|yes|yes|Google Chrome, for dispatch-guard'"'"'s browser skill (Homebrew cask, into /Applications)
 node|vendor-tarball|no|no|Node.js LTS, user scope (GitNexus and claude-mem install through npm)
 python|uv|no|no|Python, user scope through uv (code-review-graph is a Python tool)
 uv|vendor-script|no|no|uv, Astral'"'"'s Python manager
@@ -153,6 +154,11 @@ probe() {
                 if [ -d "$a" ]; then echo "$a"; return 0; fi
             done
             return 1 ;;
+        chrome)
+            # the one place dispatch-guard's browser.cjs looks on macOS (findChrome)
+            a="${DW_APPLICATIONS:-/Applications}/Google Chrome.app"
+            [ -d "$a" ] || return 1
+            echo "$a" ;;
         node)
             command -v node >/dev/null 2>&1 || return 1
             v=$(node --version 2>/dev/null) || return 1
@@ -392,6 +398,12 @@ install_openssl3() {
     b=$(brew_bin) || { say '  Homebrew is needed first'; return 1; }
     "$b" install openssl@3 || return 1
 }
+# Chrome for dispatch-guard's browser skill (0.84.0, its ADR 20261204-083500 O1: dev-workstation
+# installs the programs; owner, 2026-12-04, A: optional, administrator-only - as on Windows).
+install_chrome() {
+    b=$(brew_bin) || { say '  Homebrew is needed first'; return 1; }
+    "$b" install --cask google-chrome < /dev/null || return 1
+}
 
 # install_row NAME -> runs that row's installer; 3 = deliberately not done (owner decision)
 install_row() {
@@ -400,6 +412,7 @@ install_row() {
         homebrew) install_homebrew ;;
         openssl3) install_openssl3 ;;
         vscode) install_vscode ;;
+        chrome) install_chrome ;;
         node) install_node ;;
         uv) install_uv ;;
         python) install_python ;;
@@ -409,7 +422,7 @@ install_row() {
 }
 
 # The order rows are installed in: uv before python, which it installs.
-INSTALL_ORDER='git homebrew openssl3 vscode node uv python claude'
+INSTALL_ORDER='git homebrew openssl3 vscode chrome node uv python claude'
 
 uv_before_python() {
     # (a function, not a case inside $( ): bash 3.2 misparses the ')' of a case pattern there)
@@ -478,13 +491,15 @@ self_test() {
 
     names=$(table_names "$DEPS_TABLE" | tr '\n' ' ')
     t "table: DEPS rows are exactly {$names}" \
-        "$(is "$names" 'git homebrew openssl3 vscode node python uv claude ')"
+        "$(is "$names" 'git homebrew openssl3 vscode chrome node python uv claude ')"
     t 'table: every DEPS row has five fields' \
         "$(printf '%s\n' "$DEPS_TABLE" | awk -F'|' 'NF && NF != 5 { bad = 1 } END { exit bad }'; echo $?)"
     t 'table: every DEPS row has a probe' \
         "$(for n in $(table_names "$DEPS_TABLE"); do probe "$n" >/dev/null 2>&1; [ $? = 2 ] && exit 1; done; echo 0)"
-    t 'table: sudo rows are exactly {homebrew}' \
-        "$(is "$(printf '%s\n' "$DEPS_TABLE" | awk -F'|' '$3 == "yes" { print $1 }' | tr '\n' ' ')" 'homebrew ')"
+    # chrome (owner, 2026-12-04, A): administrator-only AND optional, so a standard account skips it
+    t 'table: sudo rows are exactly {homebrew chrome}' \
+        "$(is "$(printf '%s\n' "$DEPS_TABLE" | awk -F'|' '$3 == "yes" { print $1 }' | tr '\n' ' ')" 'homebrew chrome ')"
+    t 'table: chrome is optional' "$(is "$(table_field "$DEPS_TABLE" chrome 4)" yes)"
     t 'table: PLUGINS rows' \
         "$(is "$(table_names "$PLUGINS_TABLE" | tr '\n' ' ')" 'dispatch-guard mattpocock-skills ')"
     t 'table_field: route of node' "$(is "$(table_field "$DEPS_TABLE" node 2)" vendor-tarball)"
@@ -663,6 +678,29 @@ update_run() {
     mcp=no
     /usr/bin/jq -e '(.mcpServers // {}) | has("code-review-graph") and has("gitnexus")' "$HOME/.claude.json" >/dev/null 2>&1 && mcp=yes
     [ "$(update_run_verdict "$(cd "$here" && pwd -P)" "$ws" "$mem" "$mcp")" = update ]
+}
+
+# Global playwright-core for dispatch-guard's browser skill (0.84.0; its `run` refuses with
+# exactly `npm i -g playwright-core` without it). npm prints `-- playwright-core@<ver>` when present.
+playwright_installed() {
+    npm ls -g playwright-core --depth=0 2>&1 | grep -q 'playwright-core@[0-9]'
+}
+
+browser_tooling() {
+    phase 'Browser tooling (dispatch-guard browser skill)'
+    if playwright_installed; then
+        say '  playwright-core: already installed globally - left alone'; playwright_ok=1
+    elif [ "$mode" = check ]; then
+        say '  would run: npm i -g playwright-core'; return 0
+    else
+        npm i -g playwright-core < /dev/null 2>&1 | tail -n 3 | sed 's/^/    /'
+        if playwright_installed; then say '  verified: playwright-core is installed globally'; playwright_ok=1
+        else say '  playwright-core did NOT install. By hand: npm i -g playwright-core'; playwright_ok=0; fi
+    fi
+    tool=$(for f in "$HOME"/.claude/plugins/cache/dispatch-guard/dispatch-guard/*/skills/browser/tools/browser.cjs; do
+        [ -f "$f" ] && printf '%s\n' "$f"; done | sort -V | tail -n 1)
+    if [ -n "$tool" ]; then node "$tool" doctor 2>&1 | sed 's/^/    /'
+    else say "  dispatch-guard's browser tool is not installed (needs 0.84.0+) - its doctor is skipped"; fi
 }
 
 # scratch_root_verdict PATH [REPO] -> ok | the reason it is refused
@@ -952,6 +990,7 @@ main() {
             say "  which reads: $(plugin_installed claude-mem-cowork thedotmack && echo installed || echo 'not installed')), and these plugins:"
         else say '  install claude-mem (and ask about its cloud half, Cowork), and these plugins:'; fi
         plugins
+        browser_tooling
         phase 'Reply language (reply-language/install.sh --check-only)'
         sh "$here/reply-language/install.sh" --check-only
         setup_scratch_root
@@ -983,6 +1022,9 @@ main() {
     plugins
     plugin_failed=$(tr '\n' ' ' <"$work_plugins")
 
+    playwright_ok=''
+    browser_tooling
+
     phase 'Summary'
     say "update     : $update_note"
     [ -n "$skipped" ] && say "skipped    : $skipped"
@@ -994,6 +1036,8 @@ main() {
         [ $scratch_rc = 0 ] && say "scratch    : $scratch_root" || say 'scratch    : FAILED - see the scratch phase above'
     fi
     [ $mem_failed = 0 ] && say 'claude-mem : worker running' || say 'claude-mem : worker NOT running'
+    [ "$playwright_ok" = 1 ] && say 'playwright : installed globally (dispatch-guard browser skill)' \
+        || say 'playwright : NOT installed - by hand: npm i -g playwright-core'
     [ -n "$plugin_failed" ] && say "plugins    : NOT installed: $plugin_failed" || say 'plugins    : installed'
     [ -n "$ext_failed" ] && say "extensions : NOT installed:$ext_failed"
     say ''

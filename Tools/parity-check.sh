@@ -22,9 +22,9 @@
 # Exit:  0 equal (modulo the exceptions)   1 drift   2 the extraction itself is broken
 
 # ---------------------------------------------------------------- the literal expectations
-EXPECT_WIN_DEPS=12
+EXPECT_WIN_DEPS=13
 EXPECT_WIN_PLUGINS=2
-EXPECT_MAC_DEPS=8
+EXPECT_MAC_DEPS=9
 EXPECT_MAC_PLUGINS=2
 
 # name  reason

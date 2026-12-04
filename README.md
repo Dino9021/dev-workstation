@@ -78,6 +78,9 @@ curl -fsSLo /tmp/install.sh https://raw.githubusercontent.com/Dino9021/dev-works
   「終端機」裡執行；沒有管理員權限的帳號會跳過它並說明原因。/ It installs Homebrew (GitNexus
   needs its `openssl@3`), which asks for the administrator password once — so run it from
   Terminal; an account that is not an administrator skips it and says why.
+- 給 dispatch-guard 的 browser 技能用：沒有 Google Chrome 才透過 Homebrew 裝（選配，非管理員帳號跳過），
+  並全域安裝 `playwright-core`。/ For dispatch-guard's browser skill: Google Chrome through Homebrew
+  only when it is missing (optional; a non-administrator skips it), and a global `playwright-core`.
 
 ---
 
