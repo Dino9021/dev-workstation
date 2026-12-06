@@ -139,6 +139,12 @@ The owner has made the OpenAI Codex CLI available as a second model, on the owne
 ChatGPT account and quota. Typical uses: an independent ADR review round, a second check
 of a finding, image generation. What to use it for is your call.
 
+**The owner has several Codex accounts. Before the first Codex call of a task, load the
+`codexswitch` skill:** it shows which account still has quota and how to call Codex as that
+account (`CODEX_HOME=<literal absolute path> codex exec ...`). Its rules live in the skill's
+README, not here. (The skill is installed per machine — on the Mac since 2026-12-05; where
+it is not installed, skip this paragraph.)
+
 **Before calling it, ask dispatch-guard for the Codex verdict:**
 `bash ~/.claude/dispatch-guard/run.sh usage.py --codex-verdict` (`--json` for a program).
 - ⛔ **Trust the answer ONLY when its first line starts with `Codex:`.** With `--json`,
@@ -147,6 +153,13 @@ of a finding, image generation. What to use it for is your call.
   there and WAIT here). This is measured: after a plugin update, it keeps happening until
   the sessions restart. Any other answer, including rc 127, means there is no verdict, so
   use the loop below.
+- **Calling Codex as another account** (`CODEX_HOME=<dir> codex ...`): ask THAT account's
+  verdict, `bash ~/.claude/dispatch-guard/run.sh usage.py --codex-verdict --codex-home <dir>`.
+  Trust it only when its first line starts `Codex [<dir>]:`, or with `--json` when it has a
+  `home` key; an older plugin (before 0.85.0) ignores the flag and answers for the default
+  account. The gate judges a call by its account only in the inline absolute form
+  `CODEX_HOME=<absolute path> codex ...`; any other way of setting `CODEX_HOME` is "account
+  unknown" and is never refused on usage. Full text: dispatch-guard `PROTOCOL.md` section 8.
 - Act on the word, which the line spells out:
   - `GO`: use it.
   - `PACE`: use it for small calls only.
