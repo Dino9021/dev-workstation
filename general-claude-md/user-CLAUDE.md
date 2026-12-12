@@ -140,10 +140,10 @@ ChatGPT account and quota. Typical uses: an independent ADR review round, a seco
 of a finding, image generation. What to use it for is your call.
 
 **The owner has several Codex accounts. Before the first Codex call of a task, load the
-`codexswitch` skill:** it shows which account still has quota and how to call Codex as that
-account (`CODEX_HOME=<literal absolute path> codex exec ...`). Its rules live in the skill's
-README, not here. (The skill is installed per machine — on the Mac since 2026-12-05; where
-it is not installed, skip this paragraph.)
+`dispatch-guard:codexswitch` skill:** it shows which account still has quota and how to call Codex as
+that account (`CODEX_HOME=<literal absolute path> codex exec ...`). Its rules live in the skill, not
+here. It ships with the dispatch-guard plugin (since 0.91.0), so every machine with the plugin has it;
+dispatch-guard refuses an agent's first Codex call that names no account while accounts are registered.
 
 **Before calling it, ask dispatch-guard for the Codex verdict:**
 `bash ~/.claude/dispatch-guard/run.sh usage.py --codex-verdict` (`--json` for a program).
